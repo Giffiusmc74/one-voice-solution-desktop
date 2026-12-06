@@ -67,7 +67,7 @@ namespace WindowsFormsApp1
         private static readonly Color METER_GREEN   = Color.FromArgb(0, 220, 80);
 
         // ── Version ───────────────────────────────────────────────────────────
-        private const string APP_VERSION = "9.9.4";
+        private const string APP_VERSION = "9.9.5";
 
         // ── Scale ─────────────────────────────────────────────────────────────
         private float _scale = 1.0f;
@@ -2581,12 +2581,14 @@ namespace WindowsFormsApp1
             if (_activeSpeakerDevice == null) return;
             try
             {
-                _activeSpeakerDevice.AudioEndpointVolume.MasterVolumeLevelScalar = DbToLinear(_dbCustomerVoice);
+                _activeSpeakerDevice.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Min(1f, DbToLinear(_dbCustomerVoice));
             }
             catch (Exception ex)
             {
                 Log.Warn($"[Audio] Could not set customer-voice listen level on headset: {ex.Message}");
             }
+            // §Giff 12-06: the red knob must not move the blue recordings — tell the bridge the headset's real master.
+            try { LocalBridgeServer.Instance.SetHeadsetMasterLevel(_activeSpeakerDevice.AudioEndpointVolume.MasterVolumeLevelScalar); } catch { }
         }
 
         // ── Device population ─────────────────────────────────────────────────
@@ -2839,8 +2841,9 @@ namespace WindowsFormsApp1
                 if (this.InvokeRequired) this.BeginInvoke(reset); else reset();
             };
 
-            int savedAgent    = (int)(AppSettings.Instance.GetVolume("agentScript",    0.92f) * 100);
-            int savedCustomer = (int)(AppSettings.Instance.GetVolume("customerScript", 0.85f) * 100);
+            // Start the bridge at exactly what the knobs show (same mapping the knob clicks use).
+            int savedAgent    = DbToPercent(_dbCustomerScript);
+            int savedCustomer = DbToPercent(_dbAgentScript);
             bridge.SetInitialVolume("agent",    savedAgent);
             bridge.SetInitialVolume("customer", savedCustomer);
             Log.Info($"[Audio] Initial volumes: agent={savedAgent}% customer={savedCustomer}%");
@@ -2907,6 +2910,21 @@ namespace WindowsFormsApp1
             _dbCustomerVoice   = ClampDb(s.CustomerVoiceDb  ?? LinearToDb(spkPct   / 100f));
             _dbCustomerScript  = ClampDb(s.CustomerScriptDb ?? LinearToDb(agentPct / 100f));
             _dbAgentScript     = ClampDb(s.AgentScriptDb    ?? LinearToDb(custPct  / 100f));
+
+            // §Giff 12-06 one-time: recordings no longer get turned down by the red knob, so lower the blue knob by what
+            // the red knob was taking off — the recordings sound exactly as loud as before the update.
+            if (s.BlueIndependentMigrated != true)
+            {
+                float master = Math.Min(1f, DbToLinear(_dbCustomerVoice));
+                if (master < 0.99f)
+                {
+                    double newPct = DbToPercent(_dbCustomerScript) * Math.Pow(master, 1.0 / 1.45);
+                    _dbCustomerScript = ClampDb((int)Math.Round(newPct * 26.0 / 100.0 - 20.0));
+                    s.CustomerScriptDb = _dbCustomerScript;
+                }
+                s.BlueIndependentMigrated = true;
+                try { s.Save(); } catch { }
+            }
         }
 
         private static int ClampDb(int db) => Math.Max(-20, Math.Min(6, db));

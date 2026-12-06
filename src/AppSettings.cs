@@ -65,6 +65,8 @@ namespace WindowsFormsApp1.src
         public int? CustomerVoiceDb  { get; set; }
         public int? CustomerScriptDb { get; set; }
         public int? AgentScriptDb    { get; set; }
+        // §Giff 12-06: one-time blue-knob adjustment done when the red knob stopped moving the recordings (v9.9.5).
+        public bool? BlueIndependentMigrated { get; set; }
 
         // Volume helpers (float 0–1, maps to int 0–100 internally)
         public float GetVolume(string key, float defaultVal = 0.5f)

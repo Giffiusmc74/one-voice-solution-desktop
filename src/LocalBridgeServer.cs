@@ -200,7 +200,7 @@ namespace WindowsFormsApp1.src
                 try
                 {
                     if (audioFileReader != null) audioFileReader.Volume = EffectiveCustomerPlaybackLinear(_customerVol);
-                    if (audioFileReader2 != null) audioFileReader2.Volume = EffectiveAgentPlaybackLinear(_agentVol);
+                    if (audioFileReader2 != null) audioFileReader2.Volume = AgentReaderVolume(_agentVol);
                 }
                 catch { /* reader may be in flux */ }
             }
@@ -208,6 +208,27 @@ namespace WindowsFormsApp1.src
 
         private float EffectiveAgentPlaybackLinear(int pctVol)
             => Math.Min(MaxAgentPlaybackLinear, SliderToPlaybackGainAgent(pctVol) * _scriptLevelMatchGain * AgentPlaybackBoost * AgentHeadsetCalibrationGain);
+
+        // §Giff 12-06 — "the blue agent recordings should be what I hear and adjust only... the red customer voice is
+        // only the customer voice". The red Customer Voice knob sets the HEADSET's Windows master volume (the customer
+        // reaches the headset outside this app), and that master scaled the recordings too. Undo it on the recordings
+        // only: boost the agent-ear reader by 1 / headset master, so the blue knob alone sets how loud they are.
+        private volatile float _headsetMasterComp = 1f;
+        private const float MaxHeadsetMasterComp = 4f;
+        private float AgentReaderVolume(int pctVol) => EffectiveAgentPlaybackLinear(pctVol) * _headsetMasterComp;
+
+        /// <summary>MainFormV5 calls this whenever it sets the headset master (red knob / device change).</summary>
+        public void SetHeadsetMasterLevel(float master)
+        {
+            if (float.IsNaN(master) || float.IsInfinity(master)) return;
+            master = Math.Max(0.01f, Math.Min(1f, master));
+            _headsetMasterComp = Math.Min(MaxHeadsetMasterComp, 1f / master);
+            lock (_playLock)
+            {
+                try { if (audioFileReader2 != null) audioFileReader2.Volume = AgentReaderVolume(_agentVol); } catch { }
+            }
+            _log.Info($"[Bridge] Headset master {master:F2} → recording boost x{_headsetMasterComp:F2}");
+        }
 
         private float EffectiveCustomerPlaybackLinear(int pctVol)
         {
@@ -246,7 +267,7 @@ namespace WindowsFormsApp1.src
                 else
                 {
                     _agentVol = volume;
-                    if (audioFileReader2 != null) audioFileReader2.Volume = EffectiveAgentPlaybackLinear(volume);
+                    if (audioFileReader2 != null) audioFileReader2.Volume = AgentReaderVolume(volume);
                 }
             }
         }
@@ -743,7 +764,7 @@ namespace WindowsFormsApp1.src
                 try
                 {
                     audioFileReader2 = new AudioFileReader(tmpPath);
-                    audioFileReader2.Volume = EffectiveAgentPlaybackLinear(playAgentVol);
+                    audioFileReader2.Volume = AgentReaderVolume(playAgentVol);
 
                     if (agentDev != null)
                     {
@@ -767,7 +788,7 @@ namespace WindowsFormsApp1.src
                             try { audioFileReader2?.Dispose(); } catch { }
                             audioFileReader2 = null;
                             audioFileReader2 = new AudioFileReader(tmpPath);
-                            audioFileReader2.Volume = EffectiveAgentPlaybackLinear(playAgentVol);
+                            audioFileReader2.Volume = AgentReaderVolume(playAgentVol);
 
                             int devNum = outputDeviceNumber >= 0 ? outputDeviceNumber : 0;
                             var wo = new WaveOutEvent { DeviceNumber = devNum, DesiredLatency = 100 };
@@ -1039,7 +1060,7 @@ namespace WindowsFormsApp1.src
                 else
                 {
                     _agentVol = volume;
-                    if (audioFileReader2 != null) audioFileReader2.Volume = EffectiveAgentPlaybackLinear(volume);
+                    if (audioFileReader2 != null) audioFileReader2.Volume = AgentReaderVolume(volume);
                 }
             }
             _log.Info($"[Bridge] Volume {channel} → {volume}%");
