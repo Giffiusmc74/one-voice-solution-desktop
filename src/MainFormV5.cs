@@ -67,7 +67,7 @@ namespace WindowsFormsApp1
         private static readonly Color METER_GREEN   = Color.FromArgb(0, 220, 80);
 
         // ── Version ───────────────────────────────────────────────────────────
-        private const string APP_VERSION = "9.9.5";
+        private const string APP_VERSION = "9.9.6";
 
         // ── Scale ─────────────────────────────────────────────────────────────
         private float _scale = 1.0f;
@@ -2221,12 +2221,9 @@ namespace WindowsFormsApp1
                         if (frameRms > 0.001f)
                             _smoothedMicRmsLinear = frameRms * 0.1f + _smoothedMicRmsLinear * 0.9f;
                     }
-                    if (++_bridgeLevelMatchThrottle >= 3)
-                    {
-                        _bridgeLevelMatchThrottle = 0;
-                        float g = LocalBridgeServer.LevelMatchGainFromMicRms(_smoothedMicRmsLinear);
-                        LocalBridgeServer.Instance.SetScriptLevelMatchGain(g);
-                    }
+                    // §Giff 12-06 — "they should be independent of each other... so we can adjust what the customer hears".
+                    // The recordings used to follow the live mic level (Agent Voice knob + how loud Giff talked), so moving
+                    // Agent Voice also moved the recordings on BOTH sides. No more: recordings follow only their own knobs.
                 };
                 _micCapture.StartRecording();
                 StartMicPassThrough(device.FriendlyName);
